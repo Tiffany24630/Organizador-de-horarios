@@ -54,6 +54,8 @@ if is_production:
         raise RuntimeError("DATABASE_URL es obligatoria en producción")
     if len(os.environ.get("SESSION_HASH_SECRET", "").strip()) < 32:
         raise RuntimeError("SESSION_HASH_SECRET debe tener al menos 32 caracteres en producción")
+    if not os.environ.get("CORS_ORIGINS", "").strip():
+        raise RuntimeError("CORS_ORIGINS es obligatoria en producción")
     if "null" in allowed_origins:
         allowed_origins.remove("null")
 

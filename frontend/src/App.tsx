@@ -20,18 +20,24 @@ type GuestProject = Project & { guest_permission?: string; display_name?: string
 
 const days = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
 const dayNames: Record<string, string> = { MONDAY: 'Lunes', TUESDAY: 'Martes', WEDNESDAY: 'Miércoles', THURSDAY: 'Jueves', FRIDAY: 'Viernes', SATURDAY: 'Sábado', SUNDAY: 'Domingo' }
-const apiBase = import.meta.env.VITE_API_URL || (window.location.protocol === 'file:' ? 'http://127.0.0.1:8765' : '/api')
+const configuredApiBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '')
+const apiBase = configuredApiBase || (window.location.protocol === 'file:' ? 'http://127.0.0.1:8765' : '/api')
 let activeProjectId: number | null = null
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const headers = new Headers(options?.headers)
   if (!(options?.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (activeProjectId !== null && !headers.has('X-Project-ID')) headers.set('X-Project-ID', String(activeProjectId))
-  const response = await fetch(`${apiBase}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers,
-  })
+  let response: Response
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      ...options,
+      credentials: 'include',
+      headers,
+    })
+  } catch {
+    throw new Error(`No se pudo conectar con el servidor (${apiBase}). Verifica VITE_API_URL y que la API esté activa.`)
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({ detail: 'Error de conexión' }))
     throw new Error(typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail))
