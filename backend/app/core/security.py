@@ -14,7 +14,10 @@ SESSION_DAYS = 14
 
 
 def cookie_settings() -> tuple[bool, str]:
-    secure = os.environ.get("COOKIE_SECURE", "true" if os.environ.get("DATABASE_URL") else "false").lower() == "true"
+    has_remote_database = bool(os.environ.get("DATABASE_URL", "").strip())
+    secure = os.environ.get("COOKIE_SECURE", "true" if has_remote_database else "false").lower() == "true"
+    if has_remote_database and not secure:
+        raise RuntimeError("COOKIE_SECURE debe ser true cuando se usa una base remota")
     return secure, "none" if secure else "lax"
 
 
@@ -48,7 +51,13 @@ def new_session_token() -> tuple[str, str]:
 
 
 def hash_token(token: str) -> str:
-    secret = os.environ.get("SESSION_HASH_SECRET", "local-development-session-secret")
+    secret = os.environ.get("SESSION_HASH_SECRET", "").strip()
+    if os.environ.get("DATABASE_URL") and len(secret) < 32:
+        raise RuntimeError("SESSION_HASH_SECRET debe tener al menos 32 caracteres en producción")
+    if not secret:
+        # Local desktop mode has no remote sessions. Keeping this explicit avoids
+        # accidentally deploying the development value to a hosted database.
+        secret = "local-development-only-session-secret-change-me"
     return hmac.new(secret.encode(), token.encode(), hashlib.sha256).hexdigest()
 
 

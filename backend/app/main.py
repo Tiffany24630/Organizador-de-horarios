@@ -1,7 +1,8 @@
 import os
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.database.base import Base
 from app.database.connection import engine, SessionLocal
 from app.models.person import Person
@@ -42,6 +43,19 @@ from app.api.routes.proposed_session_routes import router as proposed_session_ro
 from app.api.routes.accepted_schedule_routes import router as accepted_schedule_router
 from app.api.routes.proposal_history_routes import router as proposal_history_router
 from sqlalchemy import inspect, text
+
+is_production = os.environ.get("ENVIRONMENT", "").lower() in {"production", "prod"} or bool(os.environ.get("DATABASE_URL"))
+allowed_origins = [origin.strip() for origin in os.environ.get(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,null",
+).split(",") if origin.strip()]
+if is_production:
+    if not os.environ.get("DATABASE_URL"):
+        raise RuntimeError("DATABASE_URL es obligatoria en producción")
+    if len(os.environ.get("SESSION_HASH_SECRET", "").strip()) < 32:
+        raise RuntimeError("SESSION_HASH_SECRET debe tener al menos 32 caracteres en producción")
+    if "null" in allowed_origins:
+        allowed_origins.remove("null")
 
 Base.metadata.create_all(bind=engine)
 
@@ -104,6 +118,8 @@ for table, column, definition in (
 
 app = FastAPI(
     title="Organizador de horarios API",
+    docs_url="/docs" if not is_production else None,
+    redoc_url="/redoc" if not is_production else None,
     description="""
 API para la gestión inteligente de horarios colaborativos.
 
@@ -122,14 +138,27 @@ Desarrollado con FastAPI.
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins = [origin.strip() for origin in os.environ.get(
-        "CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,null",
-    ).split(",") if origin.strip()],
+    allow_origins = allowed_origins,
     allow_methods = ["*"],
     allow_headers = ["*"],
     allow_credentials = True,
 )
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        if origin and origin not in allowed_origins:
+            return JSONResponse(status_code=403, content={"detail": "Origen no permitido"})
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if is_production:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 @app.get("/health")
 def health():

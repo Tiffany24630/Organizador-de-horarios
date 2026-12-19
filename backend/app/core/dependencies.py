@@ -24,5 +24,13 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 def require_superadmin(user: User = Depends(get_current_user)) -> User:
     if user.system_role != "superadmin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Se requiere superadmin")
+    if user.must_change_password:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Debes cambiar tu contraseña antes de administrar usuarios")
+    return user
+
+
+def require_ready_user(user: User = Depends(get_current_user)) -> User:
+    if user.must_change_password:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Debes cambiar tu contraseña antes de continuar")
     return user
 

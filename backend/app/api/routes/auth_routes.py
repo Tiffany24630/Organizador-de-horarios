@@ -1,4 +1,7 @@
 from datetime import datetime
+from collections import defaultdict
+from threading import Lock
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
@@ -21,6 +24,28 @@ from app.models.user import PasswordRecoveryRequest, User, UserSession
 from app.models.project import GuestSession, ProjectMembership
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+_login_failures: dict[str, list[float]] = defaultdict(list)
+_login_lock = Lock()
+_LOGIN_WINDOW_SECONDS = 15 * 60
+_LOGIN_MAX_FAILURES = 5
+
+
+def _login_is_limited(key: str) -> bool:
+    now = time.monotonic()
+    with _login_lock:
+        recent = [stamp for stamp in _login_failures[key] if now - stamp < _LOGIN_WINDOW_SECONDS]
+        _login_failures[key] = recent
+        return len(recent) >= _LOGIN_MAX_FAILURES
+
+
+def _record_login_failure(key: str) -> None:
+    with _login_lock:
+        _login_failures[key].append(time.monotonic())
+
+
+def _clear_login_failures(key: str) -> None:
+    with _login_lock:
+        _login_failures.pop(key, None)
 
 
 class LoginRequest(BaseModel):
@@ -63,9 +88,16 @@ def _user_payload(user: User) -> dict:
 
 @router.post("/login")
 def login(data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == normalize_email(str(data.email))).first()
+    email = normalize_email(str(data.email))
+    client_host = request.client.host if request.client else "unknown"
+    limit_key = f"{client_host}:{email}"
+    if _login_is_limited(limit_key):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Demasiados intentos. Intenta de nuevo más tarde")
+    user = db.query(User).filter(User.email == email).first()
     if not user or not user.active or not verify_password(user.password_hash, data.password):
+        _record_login_failure(limit_key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Correo o contraseña incorrectos")
+    _clear_login_failures(limit_key)
 
     token, token_hash = new_session_token()
     db.add(UserSession(user_id=user.id_user, token_hash=token_hash, expires_at=session_expiry()))

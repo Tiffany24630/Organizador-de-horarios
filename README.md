@@ -105,3 +105,20 @@ npm run build
 cd ..
 docker compose config
 ```
+
+## AdministraciÃ³n segura de la base remota
+
+El administrador inicial debe crearse desde un equipo autorizado y contra la
+base PostgreSQL real. El comando rechaza SQLite para evitar modificar por
+accidente la base local:
+
+```powershell
+$env:DATABASE_URL = "postgresql://..."
+.\venv\Scripts\python.exe backend\scripts\manage_admin.py list
+.\venv\Scripts\python.exe backend\scripts\manage_admin.py create --name "Administrador" --email "admin@ejemplo.com"
+```
+
+En el entorno publicado tambiÃ©n deben existir `ENVIRONMENT=production`, un
+`SESSION_HASH_SECRET` aleatorio de al menos 32 caracteres, `COOKIE_SECURE=true`
+y `CORS_ORIGINS` con Ãºnicamente el dominio real del frontend. No guardes esos
+valores en Git ni los escribas en la salida de los comandos.

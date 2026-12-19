@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_user
+from app.core.dependencies import require_ready_user
 from app.core.security import cookie_settings, hash_token, new_invite_token, normalize_email
 from app.database.connection import get_db
 from app.models.project import GuestSession, Project, ProjectInvite, ProjectMembership
@@ -74,7 +74,7 @@ def _owner_project(project_id: int, user: User, db: Session) -> Project:
 
 
 @router.post("")
-def create_project(data: ProjectCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_project(data: ProjectCreate, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     project = Project(owner_id=user.id_user, name=data.name.strip(), description=data.description, guest_access_enabled=data.guest_access_enabled, guest_key_required=data.guest_key_required)
     db.add(project)
     db.flush()
@@ -85,7 +85,7 @@ def create_project(data: ProjectCreate, user: User = Depends(get_current_user), 
 
 
 @router.get("")
-def list_projects(include_archived: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_projects(include_archived: bool = False, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     if user.system_role == "superadmin":
         query = db.query(Project)
         if not include_archived:
@@ -98,7 +98,7 @@ def list_projects(include_archived: bool = False, user: User = Depends(get_curre
 
 
 @router.patch("/{project_id}")
-def update_project(project_id: int, data: ProjectUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_project(project_id: int, data: ProjectUpdate, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     project = _owner_project(project_id, user, db)
     for key, value in data.model_dump(exclude_unset=True).items():
         setattr(project, key, value.strip() if isinstance(value, str) else value)
@@ -107,7 +107,7 @@ def update_project(project_id: int, data: ProjectUpdate, user: User = Depends(ge
 
 
 @router.delete("/{project_id}")
-def archive_project(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def archive_project(project_id: int, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     project = _owner_project(project_id, user, db)
     project.archived_at = datetime.utcnow()
     db.commit()
@@ -115,7 +115,7 @@ def archive_project(project_id: int, user: User = Depends(get_current_user), db:
 
 
 @router.post("/{project_id}/restore")
-def restore_project(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def restore_project(project_id: int, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     project = _owner_project(project_id, user, db)
     project.archived_at = None
     db.commit()
@@ -123,7 +123,7 @@ def restore_project(project_id: int, user: User = Depends(get_current_user), db:
 
 
 @router.post("/{project_id}/transfer")
-def transfer_project(project_id: int, data: TransferProject, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def transfer_project(project_id: int, data: TransferProject, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     project = _owner_project(project_id, user, db)
     password_ok = guest_password_hasher.verify(user.password_hash, data.current_password)
     if not password_ok:
@@ -145,7 +145,7 @@ def transfer_project(project_id: int, data: TransferProject, user: User = Depend
 
 
 @router.post("/{project_id}/invites")
-def create_invite(project_id: int, data: InviteCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_invite(project_id: int, data: InviteCreate, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     project = _owner_project(project_id, user, db)
     if not project.guest_access_enabled:
         raise HTTPException(status_code=403, detail="Las invitaciones están desactivadas")
@@ -162,7 +162,7 @@ def create_invite(project_id: int, data: InviteCreate, user: User = Depends(get_
 
 
 @router.get("/{project_id}/invites")
-def list_invites(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_invites(project_id: int, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     _owner_project(project_id, user, db)
     return [{"id_invite": invite.id_invite, "permission": invite.permission, "label": invite.label, "expires_at": invite.expires_at, "revoked": invite.revoked_at is not None} for invite in db.query(ProjectInvite).filter_by(project_id=project_id).order_by(ProjectInvite.created_at.desc()).all()]
 
@@ -203,7 +203,7 @@ def accept_invite(token: str, data: InviteAccept, response: Response, request: R
 
 
 @router.delete("/{project_id}/invites/{invite_id}")
-def revoke_invite(project_id: int, invite_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def revoke_invite(project_id: int, invite_id: int, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     _owner_project(project_id, user, db)
     invite = db.query(ProjectInvite).filter_by(id_invite=invite_id, project_id=project_id).first()
     if not invite:
@@ -214,7 +214,7 @@ def revoke_invite(project_id: int, invite_id: int, user: User = Depends(get_curr
 
 
 @router.get("/{project_id}/members")
-def list_members(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_members(project_id: int, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     project = db.get(Project, project_id)
     if not project or (user.system_role != "superadmin" and project.owner_id != user.id_user):
         raise HTTPException(status_code=403, detail="Solo el propietario puede administrar miembros")
@@ -222,7 +222,7 @@ def list_members(project_id: int, user: User = Depends(get_current_user), db: Se
 
 
 @router.patch("/{project_id}/members/{user_id}")
-def update_member_permission(project_id: int, user_id: int, data: MemberPermission, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_member_permission(project_id: int, user_id: int, data: MemberPermission, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     _owner_project(project_id, user, db)
     membership = db.query(ProjectMembership).filter_by(project_id=project_id, user_id=user_id).first()
     if not membership:
@@ -235,7 +235,7 @@ def update_member_permission(project_id: int, user_id: int, data: MemberPermissi
 
 
 @router.delete("/{project_id}/members/{user_id}")
-def remove_member(project_id: int, user_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def remove_member(project_id: int, user_id: int, user: User = Depends(require_ready_user), db: Session = Depends(get_db)):
     _owner_project(project_id, user, db)
     membership = db.query(ProjectMembership).filter_by(project_id=project_id, user_id=user_id).first()
     if not membership:
