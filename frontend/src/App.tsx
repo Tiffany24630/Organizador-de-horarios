@@ -24,6 +24,33 @@ const configuredApiBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\
 const apiBase = configuredApiBase || (window.location.protocol === 'file:' ? 'http://127.0.0.1:8765' : '/api')
 let activeProjectId: number | null = null
 
+function LoadingScreen({ label }: { label: string }) {
+  return <main className="loading-shell" aria-live="polite" aria-busy="true">
+    <div className="loading-glow loading-glow-one" />
+    <div className="loading-glow loading-glow-two" />
+    <section className="loading-card">
+      <div className="loading-brand"><span className="loading-brand-mark">OH</span><span><strong>Organizador</strong><small>de horarios</small></span></div>
+      <div className="loading-content">
+        <div className="loading-copy">
+          <span className="loading-kicker">TU TIEMPO, MEJOR ORGANIZADO</span>
+          <h1>Preparando tu<br /><em>espacio de trabajo.</em></h1>
+          <p>{label}</p>
+          <div className="loading-progress" role="progressbar" aria-label="Cargando" aria-valuemin={0} aria-valuemax={100}><span /></div>
+          <div className="loading-steps"><span className="loading-step active"><i>✓</i> Sesión segura</span><span className="loading-step"><i>2</i> Tus proyectos</span><span className="loading-step"><i>3</i> Tu agenda</span></div>
+        </div>
+        <div className="loading-calendar" aria-hidden="true">
+          <div className="loading-calendar-head"><span><b>MI AGENDA</b><small>Esta semana</small></span><strong>✦</strong></div>
+          <div className="loading-days"><b>L</b><b>M</b><b>M</b><b>J</b><b>V</b></div>
+          <div className="loading-grid"><span /><span /><span className="loading-event event-blue" /><span /><span /><span /><span className="loading-event event-yellow" /><span /><span /><span /><span className="loading-event event-purple" /><span /><span /><span /><span /><span /><span /></div>
+          <div className="loading-floating-card"><span>✓</span><div><b>Todo en orden</b><small>Tu semana toma forma</small></div></div>
+          <div className="loading-orbit loading-orbit-one" /><div className="loading-orbit loading-orbit-two" />
+        </div>
+      </div>
+      <div className="loading-footer"><span className="loading-pulse" /> Conectando tus horarios <span className="loading-dots">···</span></div>
+    </section>
+  </main>
+}
+
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const headers = new Headers(options?.headers)
   if (!(options?.body instanceof FormData)) headers.set('Content-Type', 'application/json')
@@ -104,7 +131,7 @@ function App() {
   const activityIds = new Set(personActivities.map(activity => activity.id_activity))
   const personBlocks = blocks.filter(block => activityIds.has(block.activity_id))
 
-  if (authLoading) return <div className="empty-state"><span className="spinner" /> Cargando sesión…</div>
+  if (authLoading) return <LoadingScreen label="Cargando sesión…" />
   if (!user && !guestProject && inviteToken) return <GuestInviteScreen token={inviteToken} onAccepted={project => { activeProjectId = project.id_project; setProjectId(project.id_project); setProjects([project]); setGuestProject(project) }} />
   if (!user && !guestProject) return <BeautifulLoginScreen onLogin={async () => { const current = await api<CurrentUser>('/auth/me'); setUser(current); if (!current.must_change_password) await loadProjects() }} />
   if (user?.must_change_password) return <PasswordChangeScreen onChanged={async () => { const current = await api<CurrentUser>('/auth/me'); setUser(current); await loadProjects() }} />
@@ -129,7 +156,7 @@ function App() {
         <header className="topbar"><div><span className="eyebrow">ORGANIZADOR DE HORARIOS</span><h1>{view === 'personas' ? 'Personas' : view === 'horarios' ? 'Horarios individuales' : 'Planificar una actividad'}</h1></div><button className="primary" onClick={() => setView('planificar')}>＋ Nueva actividad</button></header>
         <div className="project-switcher"><label>Proyecto <select value={selectedProject.id_project} onChange={event => { const id = Number(event.target.value); activeProjectId = id; setProjectId(id) }}>{projects.map(project => <option key={project.id_project} value={project.id_project}>{project.name}</option>)}</select></label>{user && <button className="link-button" onClick={async () => { await api('/auth/logout', { method: 'POST' }); setUser(null) }}>Salir</button>}</div>
         {notice && <div className={`toast ${notice.error ? 'error' : ''}`}>{notice.text}</div>}
-        {loading ? <div className="empty-state"><span className="spinner" /> Cargando espacio de trabajo…</div> : (
+        {loading ? <LoadingScreen label="Organizando tu espacio de trabajo…" /> : (
           <>
             {view === 'proyectos' && <ProjectDashboard projects={projects} activeProject={selectedProject} isGuest={!user} onChanged={loadProjects} notify={setNotice} />}
             {view === 'admin' && user?.system_role === 'superadmin' && <AdminPanel notify={setNotice} />}
